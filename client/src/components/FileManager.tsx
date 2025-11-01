@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { 
   Folder, 
   File, 
@@ -14,19 +14,32 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { useQuery } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { getSocket } from "@/lib/socket";
+import { useToast } from "@/hooks/use-toast";
 import type { FileItem } from "@shared/schema";
 
-interface FileManagerProps {
-  files?: FileItem[];
-  onFileSelect?: (file: FileItem) => void;
-  onFileDelete?: (file: FileItem) => void;
-  onFileUpload?: (files: FileList) => void;
-}
-
-export function FileManager({ files: propFiles, onFileSelect, onFileDelete, onFileUpload }: FileManagerProps) {
+export function FileManager() {
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['/']));
   const [selectedFile, setSelectedFile] = useState<FileItem | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const { toast } = useToast();
+  const socket = getSocket();
+
+  const { data: files = [], refetch } = useQuery<FileItem[]>({
+    queryKey: ['/api/files'],
+  });
+
+  useEffect(() => {
+    socket.on("files:updated", () => {
+      refetch();
+    });
+
+    return () => {
+      socket.off("files:updated");
+    };
+  }, [socket, refetch]);
 
   const toggleFolder = (path: string) => {
     setExpandedFolders(prev => {
@@ -42,28 +55,58 @@ export function FileManager({ files: propFiles, onFileSelect, onFileDelete, onFi
 
   const handleFileSelect = (file: FileItem) => {
     setSelectedFile(file);
-    if (onFileSelect) {
-      onFileSelect(file);
-    } else {
-      console.log('File selected:', file.name);
-    }
   };
 
-  const handleDelete = (file: FileItem, e: React.MouseEvent) => {
+  const handleDelete = async (file: FileItem, e: React.MouseEvent) => {
     e.stopPropagation();
-    if (onFileDelete) {
-      onFileDelete(file);
-    } else {
-      console.log('Delete file:', file.name);
+    try {
+      await apiRequest('DELETE', '/api/files', { path: file.path });
+      
+      toast({
+        title: "Success",
+        description: `Deleted ${file.name}`,
+      });
+      
+      if (selectedFile?.path === file.path) {
+        setSelectedFile(null);
+      }
+      
+      queryClient.invalidateQueries({ queryKey: ['/api/files'] });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to delete file",
+        variant: "destructive",
+      });
     }
   };
 
-  const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      if (onFileUpload) {
-        onFileUpload(e.target.files);
-      } else {
-        console.log('Upload files:', Array.from(e.target.files).map(f => f.name));
+      const formData = new FormData();
+      formData.append('file', e.target.files[0]);
+      formData.append('path', '/');
+
+      try {
+        const response = await fetch('/api/files/upload', {
+          method: 'POST',
+          body: formData,
+        });
+
+        if (!response.ok) throw new Error('Upload failed');
+
+        toast({
+          title: "Success",
+          description: `Uploaded ${e.target.files[0].name}`,
+        });
+        
+        queryClient.invalidateQueries({ queryKey: ['/api/files'] });
+      } catch (error) {
+        toast({
+          title: "Error",
+          description: "Failed to upload file",
+          variant: "destructive",
+        });
       }
     }
   };
@@ -152,7 +195,7 @@ export function FileManager({ files: propFiles, onFileSelect, onFileDelete, onFi
       </div>
 
       <ScrollArea className="flex-1 p-2">
-        {propFiles && renderFileTree(propFiles)}
+        {renderFileTree(files)}
       </ScrollArea>
 
       {selectedFile && (

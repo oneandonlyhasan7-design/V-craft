@@ -1,17 +1,32 @@
 import { Activity, Cpu, HardDrive, Wifi } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { getSocket } from "@/lib/socket";
 import type { ResourceStats } from "@shared/schema";
 
-interface ResourceMonitorProps {
-  stats?: ResourceStats;
-}
+export function ResourceMonitor() {
+  const socket = getSocket();
 
-export function ResourceMonitor({ stats }: ResourceMonitorProps) {
+  const { data: stats, refetch } = useQuery<ResourceStats>({
+    queryKey: ['/api/stats'],
+  });
+
+  useEffect(() => {
+    socket.on("stats:update", () => {
+      refetch();
+    });
+
+    return () => {
+      socket.off("stats:update");
+    };
+  }, [socket, refetch]);
+
   const defaultStats: ResourceStats = stats || {
-    cpu: 0.56,
-    ram: 62.5,
+    cpu: 0,
+    ram: 0,
     disk: 0.36,
-    network: 2.3
+    network: 0
   };
 
   const resources = [
@@ -41,7 +56,7 @@ export function ResourceMonitor({ stats }: ResourceMonitorProps) {
     },
     {
       title: "Network",
-      value: `${defaultStats.network} MB/s`,
+      value: `${defaultStats.network.toFixed(2)} MB/s`,
       icon: Wifi,
       color: "text-orange-400",
       bgColor: "bg-orange-400/10",

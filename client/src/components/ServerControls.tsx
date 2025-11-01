@@ -1,63 +1,87 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Play, Square, RotateCw, Power } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useQuery } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { getSocket } from "@/lib/socket";
+import { useToast } from "@/hooks/use-toast";
+import type { ServerStatus } from "@shared/schema";
 
-interface ServerControlsProps {
-  onStart?: () => void;
-  onStop?: () => void;
-  onRestart?: () => void;
-  onKill?: () => void;
-}
+export function ServerControls() {
+  const { toast } = useToast();
+  const socket = getSocket();
 
-export function ServerControls({ onStart, onStop, onRestart, onKill }: ServerControlsProps) {
-  const [status, setStatus] = useState<'online' | 'offline' | 'starting' | 'stopping'>('online');
+  const { data: status, refetch } = useQuery<ServerStatus>({
+    queryKey: ['/api/status'],
+  });
 
-  const handleStart = () => {
-    setStatus('starting');
-    if (onStart) {
-      onStart();
-    } else {
-      console.log('Server starting...');
-      setTimeout(() => setStatus('online'), 2000);
+  useEffect(() => {
+    socket.on("status:update", () => {
+      refetch();
+    });
+
+    return () => {
+      socket.off("status:update");
+    };
+  }, [socket, refetch]);
+
+  const currentStatus = status?.status || 'offline';
+
+  const handleStart = async () => {
+    try {
+      await apiRequest('POST', '/api/server/start', { javaArgs: 'start' });
+      
+      toast({
+        title: "Server Starting",
+        description: "The server is starting up...",
+      });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to start server",
+        variant: "destructive",
+      });
     }
   };
 
-  const handleStop = () => {
-    setStatus('stopping');
-    if (onStop) {
-      onStop();
-    } else {
-      console.log('Server stopping...');
-      setTimeout(() => setStatus('offline'), 2000);
+  const handleStop = async () => {
+    try {
+      await apiRequest('POST', '/api/server/stop');
+      
+      toast({
+        title: "Server Stopping",
+        description: "The server is shutting down...",
+      });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to stop server",
+        variant: "destructive",
+      });
     }
   };
 
-  const handleRestart = () => {
-    setStatus('stopping');
-    if (onRestart) {
-      onRestart();
-    } else {
-      console.log('Server restarting...');
-      setTimeout(() => {
-        setStatus('starting');
-        setTimeout(() => setStatus('online'), 2000);
-      }, 2000);
-    }
-  };
-
-  const handleKill = () => {
-    setStatus('offline');
-    if (onKill) {
-      onKill();
-    } else {
-      console.log('Server killed');
+  const handleRestart = async () => {
+    try {
+      await apiRequest('POST', '/api/server/restart');
+      
+      toast({
+        title: "Server Restarting",
+        description: "The server is restarting...",
+      });
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: "Failed to restart server",
+        variant: "destructive",
+      });
     }
   };
 
   const getStatusBadge = () => {
-    switch (status) {
+    switch (currentStatus) {
       case 'online':
         return <Badge className="bg-green-500 hover:bg-green-600">Online</Badge>;
       case 'offline':
@@ -81,7 +105,7 @@ export function ServerControls({ onStart, onStop, onRestart, onKill }: ServerCon
         <div className="grid grid-cols-2 gap-2">
           <Button
             onClick={handleStart}
-            disabled={status === 'online' || status === 'starting'}
+            disabled={currentStatus === 'online' || currentStatus === 'starting'}
             className="w-full"
             data-testid="button-start-server"
           >
@@ -90,7 +114,7 @@ export function ServerControls({ onStart, onStop, onRestart, onKill }: ServerCon
           </Button>
           <Button
             onClick={handleStop}
-            disabled={status === 'offline' || status === 'stopping'}
+            disabled={currentStatus === 'offline' || currentStatus === 'stopping'}
             variant="destructive"
             className="w-full"
             data-testid="button-stop-server"
@@ -100,7 +124,7 @@ export function ServerControls({ onStart, onStop, onRestart, onKill }: ServerCon
           </Button>
           <Button
             onClick={handleRestart}
-            disabled={status === 'offline'}
+            disabled={currentStatus === 'offline'}
             variant="secondary"
             className="w-full"
             data-testid="button-restart-server"
@@ -109,8 +133,8 @@ export function ServerControls({ onStart, onStop, onRestart, onKill }: ServerCon
             Restart
           </Button>
           <Button
-            onClick={handleKill}
-            disabled={status === 'offline'}
+            onClick={handleStop}
+            disabled={currentStatus === 'offline'}
             variant="outline"
             className="w-full"
             data-testid="button-kill-server"

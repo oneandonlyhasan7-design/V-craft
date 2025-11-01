@@ -4,17 +4,28 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
+import { useQuery } from "@tanstack/react-query";
+import { getSocket } from "@/lib/socket";
 import type { ConsoleLog } from "@shared/schema";
 
-interface ServerConsoleProps {
-  logs?: ConsoleLog[];
-  onCommand?: (command: string) => void;
-}
-
-export function ServerConsole({ logs: propLogs, onCommand }: ServerConsoleProps) {
+export function ServerConsole() {
   const [command, setCommand] = useState("");
-  const [logs, setLogs] = useState<ConsoleLog[]>(propLogs || []);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const socket = getSocket();
+
+  const { data: logs = [], refetch } = useQuery<ConsoleLog[]>({
+    queryKey: ['/api/console/logs'],
+  });
+
+  useEffect(() => {
+    socket.on("console:update", () => {
+      refetch();
+    });
+
+    return () => {
+      socket.off("console:update");
+    };
+  }, [socket, refetch]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -26,29 +37,7 @@ export function ServerConsole({ logs: propLogs, onCommand }: ServerConsoleProps)
     e.preventDefault();
     if (!command.trim()) return;
 
-    const newLog: ConsoleLog = {
-      id: Date.now().toString(),
-      timestamp: new Date().toLocaleTimeString(),
-      message: `> ${command}`,
-      type: 'info'
-    };
-
-    setLogs(prev => [...prev, newLog]);
-    
-    if (onCommand) {
-      onCommand(command);
-    } else {
-      console.log('Command executed:', command);
-      setTimeout(() => {
-        setLogs(prev => [...prev, {
-          id: (Date.now() + 1).toString(),
-          timestamp: new Date().toLocaleTimeString(),
-          message: `Command processed: ${command}`,
-          type: 'success'
-        }]);
-      }, 100);
-    }
-    
+    socket.emit("console:command", command);
     setCommand("");
   };
 

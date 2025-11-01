@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { 
   Server, 
   Terminal, 
@@ -22,6 +23,9 @@ import {
   SidebarFooter,
 } from "@/components/ui/sidebar";
 import { Badge } from "@/components/ui/badge";
+import { useQuery } from "@tanstack/react-query";
+import { getSocket } from "@/lib/socket";
+import type { ServerStatus } from "@shared/schema";
 
 const menuItems = [
   {
@@ -58,6 +62,52 @@ const menuItems = [
 
 export function AppSidebar() {
   const [location] = useLocation();
+  const socket = getSocket();
+
+  const { data: status, refetch } = useQuery<ServerStatus>({
+    queryKey: ['/api/status'],
+  });
+
+  useEffect(() => {
+    socket.on("status:update", () => {
+      refetch();
+    });
+
+    return () => {
+      socket.off("status:update");
+    };
+  }, [socket, refetch]);
+
+  const getStatusBadge = () => {
+    const currentStatus = status?.status || 'offline';
+    
+    switch (currentStatus) {
+      case 'online':
+        return (
+          <Badge variant="default" className="bg-green-500 hover:bg-green-600" data-testid="badge-sidebar-status">
+            Online
+          </Badge>
+        );
+      case 'offline':
+        return (
+          <Badge variant="secondary" data-testid="badge-sidebar-status">
+            Offline
+          </Badge>
+        );
+      case 'starting':
+        return (
+          <Badge className="bg-blue-500 hover:bg-blue-600" data-testid="badge-sidebar-status">
+            Starting
+          </Badge>
+        );
+      case 'stopping':
+        return (
+          <Badge className="bg-orange-500 hover:bg-orange-600" data-testid="badge-sidebar-status">
+            Stopping
+          </Badge>
+        );
+    }
+  };
 
   return (
     <Sidebar>
@@ -97,17 +147,19 @@ export function AppSidebar() {
             <div className="p-4 rounded-lg bg-card space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs text-muted-foreground">Status</span>
-                <Badge variant="default" className="bg-green-500 hover:bg-green-600" data-testid="badge-server-status">
-                  Online
-                </Badge>
+                {getStatusBadge()}
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-xs text-muted-foreground">RAM</span>
-                <span className="text-xs font-medium" data-testid="text-ram-usage">2.5 / 4 GB</span>
+                <span className="text-xs font-medium" data-testid="text-ram-usage">
+                  {status ? `${status.players} / ${status.maxPlayers}` : '0 / 20'}
+                </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-xs text-muted-foreground">Players</span>
-                <span className="text-xs font-medium" data-testid="text-player-count">0 / 20</span>
+                <span className="text-xs font-medium" data-testid="text-player-count">
+                  {status ? `${status.players} / ${status.maxPlayers}` : '0 / 20'}
+                </span>
               </div>
             </div>
           </SidebarGroupContent>
